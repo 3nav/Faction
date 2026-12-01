@@ -9,5 +9,5 @@ Yes, it is 100% safe. The whole code is open-source and you can use it for your 
 # Was this vibe-coded?
 Yes, but only for bug fixes, everything else is made by me.
 # It shows an error when I try to run it.
-If you find any errors when opening the file, then contact me.\
-Discord: [@**paste666**](https://discord.com/users/997100947371217008)
+If you find any errors when opening the file, then try contacting me.\
+love you all <3
