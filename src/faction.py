@@ -29,46 +29,63 @@ OPTIONS = """
     ║   ▸ 3) Words combination                             ║
     ║   ▸ 4) Random letters                                ║
     ║   ▸ 5) Letters & Numbers combination                 ║
-    ║   ▸ 6) 4 Numbers					                   ║
+    ║   ▸ 6) 4 Numbers				                   ║
     ╚══════════════════════════════════════════════════════╝
 """
 
 logoGradient = gradient((166, 98, 245), (66, 39, 97), LOGO)
 optionsGradient = gradient((66, 39, 97), (166, 98, 245), OPTIONS)
 
+
 def start():
-    global currentToken
+    while True:
+        print(logoGradient)
+        print(optionsGradient)
+        print("\033[38;2;217;0;83m    You can get rate-limited, so beware and try not to send a lot of requests.")
 
-    print(logoGradient)
-    print(optionsGradient)
-    print("\033[38;2;217;0;83m    You can get rate-limited, so beware and try not to send a lot of requests.")
-    
-    #if currentToken == None:
-    #    xcsrftoken = input("\033[38;2;166;98;245m    X-Csrf-Token ▸ ")
-    #    currentToken = xcsrftoken
-    #else:
-    #    print("\033[38;2;166;98;245m    Already got X-Csrf-Token, continuing process.")
+        wordLength = None
 
-    wordLength = None
+        try:
+            selectOption = int(input("\033[38;2;166;98;245m    Select Option ▸ "))
+        except ValueError:
+            os.system("cls")
+            continue
 
-    selectOption = int(input("\033[38;2;166;98;245m    Select Option ▸ "))
-    if selectOption == 5:
-        wordLength = int(input("\033[38;2;166;98;245m    Select Length ▸ "))
-    rangeBetween = int(input("\033[38;2;166;98;245m    Select Range ▸ "))
+        if selectOption == 5:
+            try:
+                wordLength = int(input("\033[38;2;166;98;245m    Select Length ▸ "))
+            except ValueError:
+                os.system("cls")
+                continue
 
-    nameTable = snipeLoop(rangeBetween, selectOption, wordLength)
-    if len(nameTable) >= 1:
-        print(f"\033[38;2;166;98;245m    Got Usernames")
-        for name in nameTable:
-            print(f"    ▸ {name}")
-        input("\033[38;2;166;98;245m    Press enter to go back.")
+        try:
+            rangeBetween = int(input("\033[38;2;166;98;245m    Select Range ▸ "))
+        except ValueError:
+            os.system("cls")
+            continue
+
+        try:
+            workers_input = input(
+                "\033[38;2;166;98;245m    Select Workers (default 5) ▸ "
+            ).strip()
+            max_workers = int(workers_input) if workers_input else 5
+            if max_workers < 1:
+                max_workers = 1
+        except ValueError:
+            max_workers = 5
+
+        nameTable = snipeLoop(rangeBetween, selectOption, wordLength, max_workers=max_workers)
+
+        if len(nameTable) >= 1:
+            print(f"\033[38;2;166;98;245m    Got Usernames (also saved to valid.txt)")
+            for name in nameTable:
+                print(f"    ▸ {name}")
+            input("\033[38;2;166;98;245m    Press enter to go back.")
+        else:
+            print("\033[38;2;217;0;83m    No usernames got, retry in 2 seconds.")
+            time.sleep(2)
         os.system("cls")
-        start()
-    else:
-        print("\033[38;2;217;0;83m    No usernames got, retry in 2 seconds.")
-        time.sleep(2)
-        os.system("cls")
-        start()
+
 
 if __name__ == "__main__":
     start()
