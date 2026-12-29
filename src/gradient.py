@@ -1,10 +1,6 @@
 from colorama import init
 
-
 def gradient(rgb1, rgb2, text):
-    """
-    Returns the given text with a smooth RGB gradient applied across it.
-    """
     r1, g1, b1 = rgb1
     r2, g2, b2 = rgb2
 

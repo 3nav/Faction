@@ -11,29 +11,23 @@ batchApi = "https://users.roblox.com/v1/usernames/users"
 TAKEN_FILE = "taken.txt"
 VALID_FILE = "valid.txt"
 
-# shared state
 session = r.Session()
 
 _xcsrf_token = None
 _token_time = 0
-TOKEN_TTL = 60 * 20
-
 last_request_time = 0
-REQUEST_DELAY = 0.25
-BATCH_SIZE = 100
-
 lock = threading.Lock()
 file_lock = threading.Lock()
 _window_until = 0.0
 
+TOKEN_TTL = 60 * 20
+REQUEST_DELAY = 0.25
+BATCH_SIZE = 100
+
 _base_headers = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                  "(KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
     "Content-Type": "application/json;charset=UTF-8",
 }
-
-
-# ---------- file helpers ----------
 
 def _load_taken():
     if not os.path.exists(TAKEN_FILE):
@@ -47,14 +41,10 @@ def _save_taken(username):
         with open(TAKEN_FILE, "a", encoding="utf-8") as f:
             f.write(username.lower() + "\n")
 
-
 def _save_valid(username):
     with file_lock:
         with open(VALID_FILE, "a", encoding="utf-8") as f:
             f.write(username + "\n")
-
-
-# ---------- rate limiting ----------
 
 def _acquire_slot():
     global last_request_time
@@ -67,7 +57,6 @@ def _acquire_slot():
         if wait > 0:
             time.sleep(wait)
         last_request_time = time.time()
-
 
 def _note_response(res):
     global _window_until
@@ -93,16 +82,12 @@ def _note_response(res):
             with lock:
                 _window_until = max(_window_until, time.time() + reset_f)
 
-
-# ---------- request helpers ----------
-
 def _headers_with_token():
     headers = dict(_base_headers)
     with lock:
         if _xcsrf_token and (time.time() - _token_time < TOKEN_TTL):
             headers["X-CSRF-TOKEN"] = _xcsrf_token
     return headers
-
 
 def _post_with_token(headers, payload):
     global _xcsrf_token, _token_time
@@ -123,45 +108,66 @@ def _post_with_token(headers, payload):
 
     return res
 
-
 def _check_username(username):
     _acquire_slot()
-
     payload = {
         "birthday": "2003-11-08T17:00:00.000Z",
         "context": "Signup",
         "username": username,
     }
-
     try:
         res = _post_with_token(_headers_with_token(), payload)
         res.raise_for_status()
         data = res.json()
-        return data.get("code") == 0 and data.get("message") == "Username is valid"
-    except r.exceptions.RequestException:
-        return False
+    except (r.exceptions.RequestException, ValueError):
+        return "error"
 
+    code = data.get("code")
+    msg = (data.get("message") or "").strip()
+    low = msg.lower()
+
+    if code == 0 and msg == "Username is valid":
+        return "valid"
+    if code == 2 or "not appropriate" in low:
+        return "inappropriate"
+    if code == 1 or "taken" in low:
+        return "taken"
+    return "unknown"
 
 def trySniping(username=None):
     if username is None:
         username = gen("random")
     return _check_username(username)
 
-
-# ---------- batch screening ----------
-
-def _screen_batch(names):
+def _screen_batch(names, max_retries=3):
     payload = {"usernames": names, "excludeBannedUsers": False}
-    try:
-        _acquire_slot()
-        res = session.post(batchApi, json=payload, headers=_base_headers)
-        _note_response(res)
-        res.raise_for_status()
-        taken = {u["name"].lower() for u in res.json().get("data", [])}
-        return [n for n in names if n.lower() not in taken]
-    except r.exceptions.RequestException:
-        return names
-
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            _acquire_slot()
+            res = session.post(batchApi, json=payload, headers=_base_headers)
+            _note_response(res)
+            if res.status_code == 429:
+                reset = res.headers.get("x-ratelimit-reset")
+                try:
+                    wait = float(reset) if reset else 5.0
+                except (TypeError, ValueError):
+                    wait = 5.0
+                print(f"\033[38;2;217;140;0m    [429 — waiting {wait:.1f}s, retrying screen]")
+                time.sleep(wait + 0.5)
+                continue
+            res.raise_for_status()
+            taken = {u["name"].lower() for u in res.json().get("data", [])}
+            for n in names:
+                if n.lower() in taken:
+                    _save_taken(n)
+            return [n for n in names if n.lower() not in taken], None
+        except r.exceptions.RequestException as e:
+            last_err = e
+            if attempt < max_retries - 1:
+                time.sleep(2)
+                continue
+    return [], last_err
 
 def run_workers(count=10, max_workers=5):
     found = False
@@ -177,76 +183,73 @@ def run_workers(count=10, max_workers=5):
 
     return found
 
-
-# ---------- main loop ----------
-
 def snipeLoop(loop, option, length, max_workers=5):
     if not loop or not option:
         return []
 
-    option_map = {
-        1: "four",
-        2: "five",
-        3: "words",
-        4: "random",
-        5: "lnb",
-        6: "numbers",
-    }
-
+    option_map = {1: "four", 2: "five", 3: "words", 4: "random", 5: "lnb", 6: "numbers"}
     gen_type = option_map.get(option)
     if not gen_type:
         return []
 
     taken = _load_taken()
-
-    usernames = set()
+    candidates = []
+    seen = set()
+    stats = {"gen": 0, "screen_out": 0}
     attempts = 0
-    max_attempts = loop * 20
+    max_attempts = loop * 500
 
-    while len(usernames) < loop and attempts < max_attempts:
-        attempts += 1
-        username = gen(gen_type, length or None)
-        if not username:
-            continue
-        if username.lower() in taken:
-            continue
-        if username in usernames:
-            continue
+    while len(candidates) < loop and attempts < max_attempts:
+        remaining = loop - len(candidates)
+        need = min(BATCH_SIZE, max(remaining * 25, 20))
+        batch = []
+        while len(batch) < need and attempts < max_attempts:
+            attempts += 1
+            u = gen(gen_type, length or None)
+            if not u or u.lower() in taken or u in seen:
+                continue
+            seen.add(u)
+            batch.append(u)
+            stats["gen"] += 1
+        survivors, err = _screen_batch(batch)
+        if err:
+            break
+        stats["screen_out"] += len(batch) - len(survivors)
+        print(f"\033[38;2;217;217;0m    batch: {len(batch)} gen -> {len(survivors)} candidates")
+        for s in survivors:
+            print(f"\033[38;2;217;217;0m      candidate `{s}`")
+        candidates.extend(survivors)
 
-        print(f"\033[38;2;217;217;0m    Queued `{username}`")
-        usernames.add(username)
+    print(f"    generated={stats['gen']} screened_out={stats['screen_out']} candidates={len(candidates)}")
 
-    if not usernames:
-        print("\033[38;2;217;0;83m    Could not generate new names (all in taken.txt?)")
+    if not candidates:
+        print("\033[38;2;217;0;83m    Could not generate new names (all taken or bug)")
         return []
 
-    usernames = list(usernames)
-
-    # Stage 1: batch screening
-    candidates = []
-    for i in range(0, len(usernames), BATCH_SIZE):
-        chunk = usernames[i:i + BATCH_SIZE]
-        candidates.extend(_screen_batch(chunk))
+    candidates = candidates[:loop]
 
     gotUsernames = []
-
-    # Stage 2: per-name validation
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(trySniping, u): u for u in candidates}
-
         for future in as_completed(futures):
             username = futures[future]
             try:
                 result = future.result()
-                if result:
-                    gotUsernames.append(username)
-                    _save_valid(username)
-                    print(f"\033[38;2;0;217;105m    `{username}` is AVAILABLE")
-                else:
-                    _save_taken(username)
-                    print(f"\033[38;2;217;0;83m    `{username}` is taken")
-
             except Exception as e:
                 print(f"Error with {username}: {e}")
+                continue
+
+            if result == "valid":
+                gotUsernames.append(username)
+                _save_valid(username)
+                print(f"\033[38;2;0;217;105m    `{username}` is AVAILABLE")
+            elif result == "inappropriate":
+                _save_taken(username)
+                print(f"\033[38;2;217;140;0m    `{username}` is inappropriate")
+            elif result == "taken":
+                _save_taken(username)
+                print(f"\033[38;2;217;0;83m    `{username}` is taken")
+            else:
+                print(f"\033[38;2;150;150;150m    `{username}` -> {result} (wtf)")
 
     return gotUsernames

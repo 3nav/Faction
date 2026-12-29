@@ -29,13 +29,12 @@ OPTIONS = """
     ║   ▸ 3) Words combination                             ║
     ║   ▸ 4) Random letters                                ║
     ║   ▸ 5) Letters & Numbers combination                 ║
-    ║   ▸ 6) 4 Numbers				                   ║
+    ║   ▸ 6) 4 Numbers                                     ║
     ╚══════════════════════════════════════════════════════╝
 """
 
 logoGradient = gradient((166, 98, 245), (66, 39, 97), LOGO)
 optionsGradient = gradient((66, 39, 97), (166, 98, 245), OPTIONS)
-
 
 def start():
     while True:
