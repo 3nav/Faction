@@ -11,3 +11,6 @@ Yes, but only for bug fixes, everything else is made by me.
 # It shows an error when I try to run it.
 If you find any errors when opening the file, then try contacting me.\
 love you all <3
+# Contributors (huge thanks)
+rona: https://github.com/nightrises \
+3nav (leo): https://github.com/3nav
